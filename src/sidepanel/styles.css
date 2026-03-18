@@ -1,0 +1,340 @@
+:root {
+  color-scheme: light;
+  --font-sans: "IBM Plex Sans", "Noto Sans TC", "Segoe UI", sans-serif;
+  --bg: linear-gradient(180deg, #f7f1e4 0%, #fffaf1 28%, #f4efe7 100%);
+  --bg-accent: radial-gradient(circle at top right, rgba(0, 120, 140, 0.16), transparent 34%);
+  --panel: rgba(255, 252, 245, 0.86);
+  --panel-strong: rgba(255, 255, 255, 0.94);
+  --text: #172126;
+  --muted: #5b6770;
+  --line: rgba(23, 33, 38, 0.12);
+  --chip: rgba(13, 98, 119, 0.12);
+  --chip-text: #0c6175;
+  --shadow: 0 22px 48px rgba(45, 49, 58, 0.08);
+  --button-bg: #102a43;
+  --button-text: #fefcf8;
+  --danger-bg: rgba(166, 44, 44, 0.1);
+  --danger-text: #7f1d1d;
+  --success-bg: rgba(16, 150, 104, 0.12);
+  --success-text: #13795b;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: linear-gradient(180deg, #151b23 0%, #10161f 42%, #182330 100%);
+  --bg-accent: radial-gradient(circle at top right, rgba(255, 170, 79, 0.2), transparent 32%);
+  --panel: rgba(19, 27, 38, 0.82);
+  --panel-strong: rgba(17, 24, 33, 0.94);
+  --text: #edf3fb;
+  --muted: #9aa7b7;
+  --line: rgba(237, 243, 251, 0.12);
+  --chip: rgba(245, 172, 90, 0.16);
+  --chip-text: #ffd7a0;
+  --shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+  --button-bg: #f59e0b;
+  --button-text: #10161f;
+  --danger-bg: rgba(248, 113, 113, 0.16);
+  --danger-text: #fecaca;
+  --success-bg: rgba(52, 211, 153, 0.14);
+  --success-text: #bbf7d0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  background-image: var(--bg-accent), var(--bg);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+.shell {
+  min-height: 100vh;
+  padding: 18px 14px 20px;
+}
+
+.hero,
+.panel-block,
+.purchase-card,
+.empty-state,
+.error-banner {
+  backdrop-filter: blur(18px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+}
+
+.hero {
+  padding: 18px 18px 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.4), transparent), var(--panel);
+}
+
+.hero-eyebrow {
+  margin: 0 0 8px;
+  color: var(--chip-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.12;
+}
+
+.hero-copy {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.hero-meta span,
+.search-meta span,
+.platform-chip,
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--chip-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.panel-block {
+  margin-top: 14px;
+  padding: 14px;
+}
+
+.search-label,
+.select-field span,
+.metric-label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.search-input-shell {
+  margin-top: 10px;
+  padding: 2px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 166, 48, 0.3), rgba(18, 94, 117, 0.18));
+}
+
+.search-input,
+.select-field select {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  outline: none;
+  background: var(--panel-strong);
+  color: var(--text);
+}
+
+.search-input {
+  padding: 12px 14px;
+}
+
+.search-meta {
+  margin-top: 10px;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.select-field select {
+  margin-top: 8px;
+  padding: 12px 14px;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.secondary-button {
+  flex: 1;
+  min-height: 42px;
+  border: none;
+  border-radius: 16px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.error-banner {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.purchase-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.purchase-card {
+  padding: 14px;
+}
+
+.purchase-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.status-completed {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.status-returned {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.purchase-card-body {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.purchase-image {
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.purchase-image-fallback {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--chip-text);
+}
+
+.purchase-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.purchase-copy {
+  min-width: 0;
+}
+
+.purchase-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.purchase-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.purchase-values div {
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.purchase-values strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.empty-state {
+  margin-top: 14px;
+  padding: 18px 16px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.empty-state p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.empty-state p + p {
+  margin-top: 8px;
+}
+
+@media (max-width: 420px) {
+  .shell {
+    padding-inline: 10px;
+  }
+
+  .purchase-card-body,
+  .filter-grid,
+  .purchase-values {
+    grid-template-columns: 1fr;
+  }
+
+  .purchase-image {
+    width: 100%;
+    height: 160px;
+  }
+
+  .filter-actions {
+    flex-direction: column;
+  }
+}
