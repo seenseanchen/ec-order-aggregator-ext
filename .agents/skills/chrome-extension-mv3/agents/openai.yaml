@@ -1,0 +1,8 @@
+interface:
+  display_name: "Chrome Extension MV3"
+  short_description: "MV3 extension architecture, messaging, and storage"
+  brand_color: "#2563EB"
+  default_prompt: "Use $chrome-extension-mv3 to design or review this extension's MV3 architecture."
+
+policy:
+  allow_implicit_invocation: true

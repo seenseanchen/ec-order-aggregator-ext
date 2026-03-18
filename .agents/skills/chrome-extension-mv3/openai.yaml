@@ -1,0 +1,8 @@
+interface:
+  display_name: "Chrome Extension MV3"
+  short_description: "Rules and patterns for MV3 extension architecture and shopping-order extraction"
+  brand_color: "#3B82F6"
+  default_prompt: "Use the Chrome Extension MV3 skill for this task."
+
+policy:
+  allow_implicit_invocation: true

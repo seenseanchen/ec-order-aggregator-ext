@@ -1,0 +1,8 @@
+interface:
+  display_name: "Taiwan E-commerce Order Parser"
+  short_description: "Parser rules for Taiwan marketplace order records"
+  brand_color: "#EA580C"
+  default_prompt: "Use $taiwan-ecommerce-order-parser to implement or review platform order parsers."
+
+policy:
+  allow_implicit_invocation: true
