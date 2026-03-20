@@ -39,6 +39,33 @@ export type OrdersListMessage = {
   };
 };
 
+export type OrdersMutationSelector = {
+  ids?: string[];
+  all?: boolean;
+};
+
+export type OrdersDeleteMessage = {
+  type: 'orders.delete';
+  payload: {
+    selector: OrdersMutationSelector;
+  };
+};
+
+export type OrdersSetHiddenMessage = {
+  type: 'orders.setHidden';
+  payload: {
+    selector: OrdersMutationSelector;
+    hidden: boolean;
+  };
+};
+
+export type OrdersRefreshActiveTabMessage = {
+  type: 'orders.refreshActiveTab';
+  payload: {
+    showAlert?: boolean;
+  };
+};
+
 export type ContentInstallNetworkBridgeMessage = {
   type: 'content.installNetworkBridge';
   payload: {
@@ -46,10 +73,22 @@ export type ContentInstallNetworkBridgeMessage = {
   };
 };
 
+export type ContentRefreshPageCaptureMessage = {
+  type: 'content.refreshPageCapture';
+  payload: {
+    showAlert?: boolean;
+  };
+};
+
+export type ContentFetchYahooIsoReduxDataMessage = {
+  type: 'content.fetchYahooIsoReduxData';
+  payload: Record<string, never>;
+};
+
 export type OrdersChangedMessage = {
   type: 'orders.changed';
   payload: {
-    reason: 'upsert';
+    reason: 'upsert' | 'delete' | 'visibility';
     ids: string[];
     timestamp: string;
   };
@@ -58,7 +97,12 @@ export type OrdersChangedMessage = {
 export type RuntimeMessage =
   | OrdersUpsertFromContentMessage
   | OrdersListMessage
+  | OrdersDeleteMessage
+  | OrdersSetHiddenMessage
+  | OrdersRefreshActiveTabMessage
   | ContentInstallNetworkBridgeMessage
+  | ContentRefreshPageCaptureMessage
+  | ContentFetchYahooIsoReduxDataMessage
   | OrdersChangedMessage;
 
 export type OrdersUpsertResult = {
@@ -72,14 +116,44 @@ export type OrdersListResult = {
   total: number;
 };
 
+export type OrdersMutationResult = {
+  affected: number;
+  ids: string[];
+};
+
+export type ContentRefreshPageCaptureResult = {
+  platform?: PurchasePlatform;
+  pageKind?: OrderPageKind;
+  url: string;
+  recordCount: number;
+  inserted: number;
+  updated: number;
+  hadNewRecords: boolean;
+  alerted: boolean;
+  message: string;
+};
+
+export type OrdersRefreshActiveTabResult = ContentRefreshPageCaptureResult & {
+  tabId: number;
+};
+
 export type ContentInstallNetworkBridgeResult = {
   installed: boolean;
+};
+
+export type ContentFetchYahooIsoReduxDataResult = {
+  data: unknown | null;
 };
 
 const runtimeMessageTypes = new Set<RuntimeMessage['type']>([
   'orders.upsertFromContent',
   'orders.list',
+  'orders.delete',
+  'orders.setHidden',
+  'orders.refreshActiveTab',
   'content.installNetworkBridge',
+  'content.refreshPageCapture',
+  'content.fetchYahooIsoReduxData',
   'orders.changed',
 ]);
 

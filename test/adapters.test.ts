@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { momoAdapter } from '../src/content/adapters/momo';
 import { pchomeAdapter } from '../src/content/adapters/pchome';
 import { shopeeAdapter } from '../src/content/adapters/shopee';
-import { yahooAdapter } from '../src/content/adapters/yahoo';
+import { attachYahooIsoReduxData, yahooAdapter } from '../src/content/adapters/yahoo';
 
 function createDocument(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -140,130 +140,96 @@ describe('platform adapters', () => {
     expect(records[0]?.productUrl).toBe('https://shopee.tw/product/123456/987654');
   });
 
-  it('extracts Yahoo history page records from text-anchored layout', () => {
-    const url = new URL('https://tw.buy.yahoo.com/member/order-list');
-    const document = createDocument(`
-      <main>
-        <h1>歷史訂單</h1>
-        <p>購買清單</p>
-        <ul class="order-list">
-          <li class="order-item">
-            <a href="/gdsale/demo-1">Dyson Supersonic 吹風機</a>
-            <div>訂單編號：YA20260318011</div>
-            <div>訂購日期：2026-03-12</div>
-            <div>售價：12,900</div>
-            <div>件數：1</div>
-            <div>合計：12,900</div>
-          </li>
-          <li class="order-item">
-            <a href="/gdsale/demo-2">HARIO 冷泡咖啡壺</a>
-            <div>訂單編號：YA20260318012</div>
-            <div>訂購日期：2026-03-10</div>
-            <div>售價：1,280</div>
-            <div>件數：1</div>
-            <div>合計：1,280</div>
-          </li>
-        </ul>
-      </main>
-    `);
-
-    expect(yahooAdapter.isOrderHistoryPage(document, url)).toBe(true);
-
-    const records = yahooAdapter.extract(document, 'history', url);
-
-    expect(records).toHaveLength(2);
-    expect(records[0]).toMatchObject({
-      platform: 'yahoo',
-      orderId: 'YA20260318011',
-      productName: 'Dyson Supersonic 吹風機',
-      totalAmount: 12900,
-    });
-    expect(records[0]?.productUrl).toBe('https://tw.buy.yahoo.com/gdsale/demo-1');
-  });
-
-  it('extracts Yahoo history page records from embedded isoredux order data', () => {
+  it('extracts Yahoo history page records only from attached window.ISO_REDUX_DATA', () => {
     const url = new URL(
       'https://tw.buy.yahoo.com/myaccount/orderlist?orderfilter_keyword=&orderfilter_orderid=&orderfilter_page=1&orderfilter_zh=0',
     );
-    const embeddedState = {
+    const isoReduxData = {
       order: {
         orderList: {
           orders: [
             {
-              orderGroupId: 'YA20260318021',
-              createdTs: '2026-03-18 09:15:00+08:00',
-              status: 'SHIPPED',
-              paymentMethodName: '信用卡一次付清',
-              shippingMethodNote: '宅配',
+              orderGroupId: '248382981',
+              createdTs: '2026-03-11T14:34:00+08:00',
               store: {
-                title: 'Yahoo購物中心',
+                title: '測試店ecshopping20',
               },
               orderLines: [
                 {
-                  id: 'line-1',
+                  id: 'RM2603110005952',
                   type: 'PRODUCT',
                   status: 'SHIPPED',
-                  orderLineItems: [
-                    {
-                      title: 'SHISEIDO 資生堂 超聚光活膚粉底精華 5ML x 2',
-                      variantName: 'OC10',
-                      quantity: 1,
-                      unitPrice: 299,
-                      totalPrice: 299,
-                      product: {
-                        id: '100000001',
-                        url: '/gdsale/shiseido-demo',
-                        images: [
-                          {
-                            url: 'https://img.example.com/shiseido.jpg',
-                          },
-                        ],
+                  orderLineItems: {
+                    id: 'RS2603110007877',
+                    title: 'SHISEIDO 資生堂 超聚光活膚粉底精華 5ML x 2',
+                    quantity: 1,
+                    totalPrice: '219',
+                  },
+                  product: {
+                    images: [
+                      {
+                        url: 'https://img.yec.tw/pk/thumbnail/e8aaaf019c665593bd94d86f635b431b655b8291.jpg',
                       },
-                    },
-                  ],
+                    ],
+                  },
                 },
+              ],
+            },
+            {
+              orderGroupId: '248370250',
+              createdTs: '2026-03-10T09:45:04+08:00',
+              store: {
+                title: '測試店ecshopping20',
+              },
+              orderLines: [
                 {
-                  id: 'line-2',
-                  type: 'PRODUCT',
-                  status: 'REFUNDED',
-                  statusText: '已退款',
-                  orderLineItems: [
-                    {
-                      title: 'Brita 濾芯 3 入',
-                      quantity: 2,
-                      unitPrice: 450,
-                      totalPrice: 900,
-                      product: {
-                        id: '100000002',
-                      },
-                    },
-                  ],
-                },
-                {
-                  id: 'line-3',
-                  type: 'GIFT',
-                  status: 'SHIPPED',
-                  orderLineItems: [
-                    {
-                      title: '滿額贈品',
-                      quantity: 1,
-                      unitPrice: 0,
-                      totalPrice: 0,
-                    },
-                  ],
-                },
-                {
-                  id: 'line-4',
+                  id: 'RM2603100002402',
                   type: 'PRODUCT',
                   status: 'CANCELED',
-                  orderLineItems: [
-                    {
-                      title: '已取消商品',
-                      quantity: 0,
-                      unitPrice: 500,
-                      totalPrice: 0,
-                    },
-                  ],
+                  orderLineItems: {
+                    id: 'RS2603100002990',
+                    title: 'BenQ MA270U 27型  4K 最適合MAC外接護眼螢幕(IPS/HDMI/USB-C/HDR400)',
+                    quantity: 0,
+                    totalPrice: '0',
+                  },
+                },
+                {
+                  id: 'RM2603100002403',
+                  type: 'GIFT',
+                  status: 'CANCELED',
+                  orderLineItems: {
+                    id: 'RS2603100002991',
+                    title: 'Cyberpower 72W充電器',
+                    quantity: 0,
+                    totalPrice: '0',
+                  },
+                },
+              ],
+            },
+            {
+              orderGroupId: '247993117',
+              createdTs: '2026-01-16T19:05:56+08:00',
+              store: {
+                title: '測試店ecshopping20',
+              },
+              orderLines: [
+                {
+                  id: 'RM2601160006400',
+                  type: 'PRODUCT',
+                  status: 'REFUNDED',
+                  orderLineItems: {
+                    id: 'RS2601160008517',
+                    title: 'Ann’S X Sanrio三麗鷗 酷洛米聯名 綁帶真皮 輕量厚底樂福鞋 (附兩種鞋帶)7.5cm-黑',
+                    quantity: 1,
+                    totalPrice: '1916',
+                  },
+                  product: {
+                    images: [
+                      {
+                        url: 'https://img.yec.tw/pk/thumbnail/7ac57ac7b889f31bc9dff2891eb8a22e7ba0dde8.jpg',
+                      },
+                    ],
+                  },
                 },
               ],
             },
@@ -276,14 +242,11 @@ describe('platform adapters', () => {
         <head>
           <title>訂單查詢 | Yahoo購物中心</title>
         </head>
-        <body>
-          <main>
-            <h1>訂單查詢</h1>
-          </main>
-          <script id="isoredux-data" type="mime/invalid">${JSON.stringify(embeddedState)}</script>
-        </body>
+        <body><main><h1>訂單查詢</h1></main></body>
       </html>
     `);
+
+    attachYahooIsoReduxData(document, isoReduxData);
 
     expect(yahooAdapter.match(url.toString())).toBe(true);
     expect(yahooAdapter.isOrderHistoryPage(document, url)).toBe(true);
@@ -293,17 +256,36 @@ describe('platform adapters', () => {
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({
       platform: 'yahoo',
-      orderId: 'YA20260318021',
+      orderId: '248382981',
       productName: 'SHISEIDO 資生堂 超聚光活膚粉底精華 5ML x 2',
-      price: 299,
+      price: 219,
       quantity: 1,
-      totalAmount: 299,
-      purchaseDate: '2026-03-18 09:15:00',
-      shopName: 'Yahoo購物中心',
+      totalAmount: 219,
+      purchaseDate: '2026-03-11 14:34:00',
+      shopName: '測試店ecshopping20',
       status: 'completed',
     });
-    expect(records[0]?.productUrl).toBe('https://tw.buy.yahoo.com/gdsale/shiseido-demo');
-    expect(records[1]?.status).toBe('returned');
+    expect(records[0]?.imageUrl).toBe(
+      'https://img.yec.tw/pk/thumbnail/e8aaaf019c665593bd94d86f635b431b655b8291.jpg',
+    );
+    expect(records[1]).toMatchObject({
+      orderId: '247993117',
+      productName: 'Ann’S X Sanrio三麗鷗 酷洛米聯名 綁帶真皮 輕量厚底樂福鞋 (附兩種鞋帶)7.5cm-黑',
+      price: 1916,
+      totalAmount: 1916,
+      status: 'returned',
+    });
+    expect(records.map((record) => record.orderId)).not.toContain('248370250');
+    expect(records[0]?.raw?.pageOrderIds).toEqual(['248382981', '248370250', '247993117']);
+  });
+
+  it('does not treat other Yahoo routes as order history', () => {
+    const url = new URL('https://tw.buy.yahoo.com/myaccount/orderdetail?foo=bar');
+    const document = createDocument('<main><h1>訂單明細</h1></main>');
+
+    expect(yahooAdapter.match(url.toString())).toBe(false);
+    expect(yahooAdapter.isOrderHistoryPage(document, url)).toBe(false);
+    expect(yahooAdapter.isOrderSuccessPage(document, url)).toBe(false);
   });
 
   it('does not misclassify a generic marketing page as order history', () => {

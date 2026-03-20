@@ -1,5 +1,9 @@
 import {
+  type ContentFetchYahooIsoReduxDataMessage,
   type ContentInstallNetworkBridgeMessage,
+  type OrdersDeleteMessage,
+  type OrdersRefreshActiveTabMessage,
+  type OrdersSetHiddenMessage,
   createErrorResponse,
   createSuccessResponse,
   type AppResponse,
@@ -9,10 +13,49 @@ import {
   type RuntimeMessage,
 } from '../../shared/messaging/contracts';
 import { installNetworkBridgeInTab } from '../services/network-bridge-service';
-import { listPurchases, upsertPurchasesFromContent } from '../services/purchase-service';
+import { fetchYahooIsoReduxDataInTab } from '../services/page-state-service';
+import { refreshPurchasesInActiveTab } from '../services/active-tab-refresh-service';
+import {
+  deletePurchases,
+  listPurchases,
+  setPurchasesHidden,
+  upsertPurchasesFromContent,
+} from '../services/purchase-service';
 
 function isOrdersListMessage(message: RuntimeMessage): message is OrdersListMessage {
   return message.type === 'orders.list' && typeof message.payload === 'object' && message.payload !== null;
+}
+
+function isValidMutationSelector(
+  selector: OrdersDeleteMessage['payload']['selector'] | OrdersSetHiddenMessage['payload']['selector'],
+): boolean {
+  if (!selector || typeof selector !== 'object') {
+    return false;
+  }
+
+  const hasAll = selector.all === true;
+  const hasIds = Array.isArray(selector.ids) && selector.ids.every((id) => typeof id === 'string');
+
+  return Number(hasAll) + Number(hasIds) === 1;
+}
+
+function isOrdersDeleteMessage(message: RuntimeMessage): message is OrdersDeleteMessage {
+  return (
+    message.type === 'orders.delete' &&
+    typeof message.payload === 'object' &&
+    message.payload !== null &&
+    isValidMutationSelector(message.payload.selector)
+  );
+}
+
+function isOrdersSetHiddenMessage(message: RuntimeMessage): message is OrdersSetHiddenMessage {
+  return (
+    message.type === 'orders.setHidden' &&
+    typeof message.payload === 'object' &&
+    message.payload !== null &&
+    typeof message.payload.hidden === 'boolean' &&
+    isValidMutationSelector(message.payload.selector)
+  );
 }
 
 function isOrdersUpsertMessage(message: RuntimeMessage): message is OrdersUpsertFromContentMessage {
@@ -35,7 +78,23 @@ function isInstallNetworkBridgeMessage(message: RuntimeMessage): message is Cont
   );
 }
 
-function notifyOrdersChanged(ids: string[]): void {
+function isOrdersRefreshActiveTabMessage(message: RuntimeMessage): message is OrdersRefreshActiveTabMessage {
+  return (
+    message.type === 'orders.refreshActiveTab' &&
+    typeof message.payload === 'object' &&
+    message.payload !== null
+  );
+}
+
+function isFetchYahooIsoReduxDataMessage(message: RuntimeMessage): message is ContentFetchYahooIsoReduxDataMessage {
+  return (
+    message.type === 'content.fetchYahooIsoReduxData' &&
+    typeof message.payload === 'object' &&
+    message.payload !== null
+  );
+}
+
+function notifyOrdersChanged(ids: string[], reason: OrdersChangedMessage['payload']['reason'] = 'upsert'): void {
   if (ids.length === 0) {
     return;
   }
@@ -43,7 +102,7 @@ function notifyOrdersChanged(ids: string[]): void {
   const message: OrdersChangedMessage = {
     type: 'orders.changed',
     payload: {
-      reason: 'upsert',
+      reason,
       ids,
       timestamp: new Date().toISOString(),
     },
@@ -74,7 +133,27 @@ export async function handleRuntimeMessage(
       }
 
       const result = await upsertPurchasesFromContent(message.payload);
-      notifyOrdersChanged(result.ids);
+      notifyOrdersChanged(result.ids, 'upsert');
+      return createSuccessResponse(result);
+    }
+
+    case 'orders.delete': {
+      if (!isOrdersDeleteMessage(message)) {
+        return createErrorResponse('INVALID_PAYLOAD', 'orders.delete payload is invalid.');
+      }
+
+      const result = await deletePurchases(message.payload.selector);
+      notifyOrdersChanged(result.ids, 'delete');
+      return createSuccessResponse(result);
+    }
+
+    case 'orders.setHidden': {
+      if (!isOrdersSetHiddenMessage(message)) {
+        return createErrorResponse('INVALID_PAYLOAD', 'orders.setHidden payload is invalid.');
+      }
+
+      const result = await setPurchasesHidden(message.payload.selector, message.payload.hidden);
+      notifyOrdersChanged(result.ids, 'visibility');
       return createSuccessResponse(result);
     }
 
@@ -88,6 +167,28 @@ export async function handleRuntimeMessage(
       }
 
       const result = await installNetworkBridgeInTab(sender.tab.id, message.payload.matchers);
+      return createSuccessResponse(result);
+    }
+
+    case 'orders.refreshActiveTab': {
+      if (!isOrdersRefreshActiveTabMessage(message)) {
+        return createErrorResponse('INVALID_PAYLOAD', 'orders.refreshActiveTab payload is invalid.');
+      }
+
+      const result = await refreshPurchasesInActiveTab(message.payload.showAlert !== false);
+      return createSuccessResponse(result);
+    }
+
+    case 'content.fetchYahooIsoReduxData': {
+      if (!isFetchYahooIsoReduxDataMessage(message)) {
+        return createErrorResponse('INVALID_PAYLOAD', 'content.fetchYahooIsoReduxData payload is invalid.');
+      }
+
+      if (typeof sender?.tab?.id !== 'number') {
+        return createErrorResponse('MISSING_TAB', 'The sender tab is required to fetch Yahoo page state.');
+      }
+
+      const result = await fetchYahooIsoReduxDataInTab(sender.tab.id);
       return createSuccessResponse(result);
     }
 

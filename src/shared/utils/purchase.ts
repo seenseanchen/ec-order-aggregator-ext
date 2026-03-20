@@ -1,6 +1,7 @@
 import type {
   ExtractedPurchaseRecord,
   PurchaseListQuery,
+  PurchasePlatform,
   PurchaseRecord,
   PurchaseSort,
   PurchaseStatus,
@@ -53,6 +54,14 @@ export function normalizePurchaseDate(value: string): string {
 
 function normalizeDateForHash(value: string): string {
   return normalizePurchaseDate(value).slice(0, 10);
+}
+
+function normalizeQueryDate(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  return normalizeDateForHash(value);
 }
 
 function inferStatus(record: ExtractedPurchaseRecord): PurchaseStatus {
@@ -123,8 +132,33 @@ export async function buildPurchaseRecord(record: ExtractedPurchaseRecord): Prom
 export function matchesPurchaseQuery(record: PurchaseRecord, query: PurchaseListQuery): boolean {
   const normalizedSearch = normalizeWhitespace(query.search ?? '').toLowerCase();
   const status = query.status ?? 'all';
+  const visibility = query.visibility ?? 'visible';
+  const platforms = (query.platforms ?? []).filter(Boolean) as PurchasePlatform[];
+  const recordDate = normalizeDateForHash(record.purchaseDate);
+  const dateFrom = normalizeQueryDate(query.dateFrom);
+  const dateTo = normalizeQueryDate(query.dateTo);
 
   if (status !== 'all' && record.status !== status) {
+    return false;
+  }
+
+  if (visibility === 'visible' && record.isHidden) {
+    return false;
+  }
+
+  if (visibility === 'hidden' && !record.isHidden) {
+    return false;
+  }
+
+  if (platforms.length > 0 && !platforms.includes(record.platform)) {
+    return false;
+  }
+
+  if (dateFrom && recordDate < dateFrom) {
+    return false;
+  }
+
+  if (dateTo && recordDate > dateTo) {
     return false;
   }
 
@@ -166,4 +200,3 @@ export function sortPurchases(records: PurchaseRecord[], sortBy: PurchaseSort = 
 
   return next;
 }
-

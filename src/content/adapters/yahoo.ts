@@ -1,6 +1,5 @@
 import type { ExtractedPurchaseRecord, PurchaseStatus } from '../../shared/models/purchase';
 import { normalizeWhitespace } from '../../shared/utils/string';
-import { createHeuristicAdapter } from './common';
 import type { PlatformAdapter } from './types';
 
 type JsonObject = Record<string, unknown>;
@@ -9,65 +8,29 @@ type YahooImage =
   | string
   | {
       url?: string;
-      src?: string;
-      imageUrl?: string;
-      original?: string;
-      large?: string;
-      medium?: string;
-      small?: string;
     };
 
-type YahooProduct = {
+type YahooOrderLineItem = {
   id?: string | number;
   title?: string;
-  url?: string;
-  href?: string;
-  variantName?: string;
-  images?: YahooImage[] | YahooImage;
-  image?: YahooImage;
-};
-
-type YahooOrderLineItem = {
-  title?: string;
-  name?: string;
-  variantName?: string;
   quantity?: string | number;
-  unitPrice?: string | number;
   totalPrice?: string | number;
-  product?: YahooProduct;
-  productId?: string | number;
-  url?: string;
-  href?: string;
-  images?: YahooImage[] | YahooImage;
-};
-
-type YahooRefundDetail = {
-  status?: string;
-  statusText?: string;
 };
 
 type YahooOrderLine = {
   id?: string | number;
   type?: string;
   status?: string;
-  statusText?: string;
-  quantity?: string | number;
-  unitPrice?: string | number;
-  totalPrice?: string | number;
-  product?: YahooProduct;
-  orderLineItems?: YahooOrderLineItem[];
-  statusDetail?: {
-    statusText?: string;
-    refund?: YahooRefundDetail;
+  orderLineItems?: YahooOrderLineItem | YahooOrderLineItem[];
+  product?: {
+    images?: YahooImage[];
   };
 };
 
-type YahooOrderGroup = {
+type YahooOrder = {
   orderGroupId?: string | number;
   createdTs?: string;
   status?: string;
-  paymentMethodName?: string;
-  shippingMethodNote?: string;
   store?: {
     title?: string;
     name?: string;
@@ -75,19 +38,17 @@ type YahooOrderGroup = {
   orderLines?: YahooOrderLine[];
 };
 
-type YahooEmbeddedParseResult = {
-  scriptContent: string | null;
-  hasOrderState: boolean;
-  orders: YahooOrderGroup[];
+type YahooDocumentWithState = Document & {
+  __EC_ORDER_YAHOO_ISO_REDUX_DATA__?: unknown;
 };
 
-const yahooEmbeddedCache = new WeakMap<Document, YahooEmbeddedParseResult>();
-
+const yahooDocumentStateKey = '__EC_ORDER_YAHOO_ISO_REDUX_DATA__';
 const returnedStatusPattern =
   /(^|[^a-z])(refunded|returned|refund_completed|return_completed|refundcomplete|returncomplete)([^a-z]|$)/i;
-const canceledStatusPattern = /(^|[^a-z])(canceled|cancelled|voided)([^a-z]|$)/i;
+const canceledStatusPattern =
+  /(^|[^a-z])(canceled|cancelled|voided|disapproved|cancel_success)([^a-z]|$)/i;
 const returnedTextSignals = ['已退貨', '退貨完成', '已退款', '退款完成'];
-const canceledTextSignals = ['已取消', '取消訂單', '訂單取消'];
+const canceledTextSignals = ['已取消', '取消訂單', '訂單取消', '取消成功'];
 
 function isRecord(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -142,193 +103,101 @@ function normalizeYahooPurchaseDate(value: string | undefined): string | undefin
     return undefined;
   }
 
-  const withoutTimezone = normalized.replace(/[T ]?([+-]\d{2}:\d{2}|Z)$/i, '').replace('T', ' ');
-  return withoutTimezone || normalized;
+  return normalized.replace(/[T ]?([+-]\d{2}:\d{2}|Z)$/i, '').replace('T', ' ');
 }
 
-function isYahooOrderArray(value: unknown): value is YahooOrderGroup[] {
-  return Array.isArray(value) && value.some((item) => isRecord(item) && (Array.isArray(item.orderLines) || item.orderGroupId));
+function isYahooOrderListRoute(url: URL): boolean {
+  return url.hostname === 'tw.buy.yahoo.com' && url.pathname.toLowerCase() === '/myaccount/orderlist';
 }
 
-function getNestedValue(root: unknown, path: string[]): unknown {
-  let current = root;
-
-  for (const segment of path) {
-    if (!isRecord(current)) {
-      return undefined;
-    }
-
-    current = current[segment];
-  }
-
-  return current;
-}
-
-function findYahooOrders(root: unknown): YahooOrderGroup[] {
-  if (!root) {
+function getYahooOrders(state: unknown): YahooOrder[] {
+  if (!isRecord(state) || !isRecord(state.order)) {
     return [];
   }
 
-  const stack: unknown[] = [root];
-  const visited = new Set<unknown>();
+  const orderRoot = state.order;
+  const orderList = isRecord(orderRoot.orderList)
+    ? orderRoot.orderList
+    : isRecord(orderRoot.orderlist)
+      ? orderRoot.orderlist
+      : null;
 
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!isRecord(current) || visited.has(current)) {
-      continue;
-    }
+  if (!orderList || !Array.isArray(orderList.orders)) {
+    return [];
+  }
 
-    visited.add(current);
+  return orderList.orders.filter(isRecord) as YahooOrder[];
+}
 
-    for (const [key, value] of Object.entries(current)) {
-      if (key === 'orders' && isYahooOrderArray(value)) {
-        return value;
-      }
+function getYahooLineItems(line: YahooOrderLine): YahooOrderLineItem[] {
+  if (Array.isArray(line.orderLineItems)) {
+    return line.orderLineItems.filter(isRecord) as YahooOrderLineItem[];
+  }
 
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          if (isRecord(item)) {
-            stack.push(item);
-          }
-        }
-        continue;
-      }
-
-      if (isRecord(value)) {
-        stack.push(value);
-      }
-    }
+  if (isRecord(line.orderLineItems)) {
+    return [line.orderLineItems as YahooOrderLineItem];
   }
 
   return [];
 }
 
-function parseYahooEmbeddedState(document: Document): YahooEmbeddedParseResult {
-  const scriptContent = document.querySelector<HTMLScriptElement>('script#isoredux-data')?.textContent?.trim();
-  const cached = yahooEmbeddedCache.get(document);
-  if (cached && cached.scriptContent === (scriptContent ?? null)) {
-    return cached;
-  }
-
-  if (!scriptContent) {
-    const emptyResult = { scriptContent: null, hasOrderState: false, orders: [] };
-    yahooEmbeddedCache.set(document, emptyResult);
-    return emptyResult;
-  }
-
-  try {
-    const parsed = JSON.parse(scriptContent) as unknown;
-    const directOrders = getNestedValue(parsed, ['order', 'orderList', 'orders']);
-    const hasOrderState = directOrders !== undefined;
-    const orders = isYahooOrderArray(directOrders) ? directOrders : findYahooOrders(parsed);
-    const result = {
-      scriptContent,
-      hasOrderState: hasOrderState || orders.length > 0,
-      orders,
-    };
-
-    yahooEmbeddedCache.set(document, result);
-    return result;
-  } catch {
-    const emptyResult = { scriptContent, hasOrderState: false, orders: [] };
-    yahooEmbeddedCache.set(document, emptyResult);
-    return emptyResult;
-  }
-}
-
-function extractImageUrl(candidate: unknown, baseUrl: URL): string | undefined {
-  if (typeof candidate === 'string') {
-    return absoluteUrl(readString(candidate), baseUrl);
-  }
-
-  if (Array.isArray(candidate)) {
-    for (const item of candidate) {
-      const imageUrl = extractImageUrl(item, baseUrl);
-      if (imageUrl) {
-        return imageUrl;
-      }
-    }
-
-    return undefined;
-  }
-
-  if (!isRecord(candidate)) {
-    return undefined;
-  }
-
-  return absoluteUrl(
-    readString(candidate.url)
-      ?? readString(candidate.src)
-      ?? readString(candidate.imageUrl)
-      ?? readString(candidate.original)
-      ?? readString(candidate.large)
-      ?? readString(candidate.medium)
-      ?? readString(candidate.small),
-    baseUrl,
-  );
-}
-
-function collectStatusValues(order: YahooOrderGroup, line: YahooOrderLine): string[] {
-  return [
-    readString(line.status),
-    readString(line.statusText),
-    readString(line.statusDetail?.statusText),
-    readString(line.statusDetail?.refund?.status),
-    readString(line.statusDetail?.refund?.statusText),
-    readString(order.status),
-  ].filter((value): value is string => Boolean(value));
-}
-
-function isExplicitReturnedStatus(values: string[]): boolean {
-  return values.some((value) => returnedStatusPattern.test(value) || returnedTextSignals.some((signal) => value.includes(signal)));
+function collectStatusValues(order: YahooOrder, line: YahooOrderLine): string[] {
+  return [readString(line.status), readString(order.status)].filter((value): value is string => Boolean(value));
 }
 
 function isCanceledStatus(values: string[]): boolean {
   return values.some((value) => canceledStatusPattern.test(value) || canceledTextSignals.some((signal) => value.includes(signal)));
 }
 
-function mapYahooStatus(values: string[]): PurchaseStatus {
-  return isExplicitReturnedStatus(values) ? 'returned' : 'completed';
+function isReturnedStatus(values: string[]): boolean {
+  return values.some((value) => returnedStatusPattern.test(value) || returnedTextSignals.some((signal) => value.includes(signal)));
 }
 
-function getYahooLineItems(line: YahooOrderLine): YahooOrderLineItem[] {
-  if (Array.isArray(line.orderLineItems) && line.orderLineItems.length > 0) {
-    return line.orderLineItems;
+function mapYahooStatus(values: string[]): PurchaseStatus {
+  return isReturnedStatus(values) ? 'returned' : 'completed';
+}
+
+function extractImageUrl(line: YahooOrderLine, baseUrl: URL): string | undefined {
+  const firstImage = Array.isArray(line.product?.images) ? line.product.images[0] : undefined;
+
+  if (typeof firstImage === 'string') {
+    return absoluteUrl(readString(firstImage), baseUrl);
   }
 
-  return [
-    {
-      title: line.product?.title,
-      variantName: line.product?.variantName,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      totalPrice: line.totalPrice,
-      product: line.product,
-    },
-  ];
+  if (isRecord(firstImage)) {
+    return absoluteUrl(readString(firstImage.url), baseUrl);
+  }
+
+  return undefined;
 }
 
-function getYahooProductUrl(item: YahooOrderLineItem, line: YahooOrderLine, baseUrl: URL): string | undefined {
-  return absoluteUrl(
-    readString(item.url)
-      ?? readString(item.href)
-      ?? readString(item.product?.url)
-      ?? readString(item.product?.href)
-      ?? readString(line.product?.url)
-      ?? readString(line.product?.href),
-    baseUrl,
-  );
+function readAttachedYahooState(document: Document): unknown {
+  return (document as YahooDocumentWithState)[yahooDocumentStateKey];
 }
 
-export function extractYahooRecordsFromEmbeddedState(document: Document, url: URL): ExtractedPurchaseRecord[] {
-  const { orders } = parseYahooEmbeddedState(document);
+export function attachYahooIsoReduxData(document: Document, state: unknown): void {
+  const target = document as YahooDocumentWithState;
+
+  if (state === null || state === undefined) {
+    delete target[yahooDocumentStateKey];
+    return;
+  }
+
+  target[yahooDocumentStateKey] = state;
+}
+
+export function extractYahooRecordsFromIsoReduxData(state: unknown, url: URL): ExtractedPurchaseRecord[] {
+  const orders = getYahooOrders(state);
+  const pageOrderIds = orders
+    .map((order) => readString(order.orderGroupId))
+    .filter((orderId): orderId is string => Boolean(orderId));
 
   return orders.flatMap((order) => {
     const orderId = readString(order.orderGroupId);
     const purchaseDate = normalizeYahooPurchaseDate(order.createdTs) ?? new Date().toISOString().slice(0, 10);
     const shopName = readString(order.store?.title) ?? readString(order.store?.name);
 
-    return (order.orderLines ?? []).flatMap((line) => {
+    return (order.orderLines ?? []).flatMap((line, lineIndex) => {
       const lineType = readString(line.type)?.toUpperCase();
       const statusValues = collectStatusValues(order, line);
 
@@ -337,59 +206,39 @@ export function extractYahooRecordsFromEmbeddedState(document: Document, url: UR
       }
 
       return getYahooLineItems(line).flatMap((item, itemIndex) => {
-        const productName =
-          readString(item.title)
-          ?? readString(item.name)
-          ?? readString(item.product?.title)
-          ?? readString(line.product?.title);
-        if (!productName) {
+        const productName = readString(item.title);
+        const totalAmount = readNumber(item.totalPrice);
+
+        if (!productName || totalAmount === undefined) {
           return [];
         }
 
-        const quantity = readNumber(item.quantity) ?? readNumber(line.quantity) ?? 1;
-        const totalAmount = readNumber(item.totalPrice) ?? readNumber(line.totalPrice);
-        const price =
-          readNumber(item.unitPrice)
-          ?? readNumber(line.unitPrice)
-          ?? (totalAmount !== undefined && quantity > 0 ? Math.round(totalAmount / quantity) : undefined)
-          ?? 0;
-
-        if (totalAmount === undefined && price === 0) {
-          return [];
-        }
-
-        const lineId = readString(line.id);
-        const lineItemKey = lineId ? (itemIndex > 0 ? `${lineId}:${itemIndex + 1}` : lineId) : undefined;
-        const imageUrl =
-          extractImageUrl(item.product?.images, url)
-          ?? extractImageUrl(item.images, url)
-          ?? extractImageUrl(item.product?.image, url)
-          ?? extractImageUrl(line.product?.images, url)
-          ?? extractImageUrl(line.product?.image, url);
+        const quantityValue = readNumber(item.quantity);
+        const quantity = quantityValue && quantityValue > 0 ? quantityValue : 1;
+        const price = quantity > 0 ? Math.round(totalAmount / quantity) : totalAmount;
+        const lineId = readString(line.id) ?? readString(item.id);
+        const lineItemKey = lineId ?? `${orderId ?? 'yahoo'}:${lineIndex + 1}:${itemIndex + 1}`;
 
         return [
           {
             platform: 'yahoo' as const,
             orderId,
             productName,
-            productUrl: getYahooProductUrl(item, line, url),
-            imageUrl,
+            imageUrl: extractImageUrl(line, url),
             price,
             quantity,
-            totalAmount: totalAmount ?? price * quantity,
+            totalAmount,
             purchaseDate,
             shopName,
             status: mapYahooStatus(statusValues),
             raw: {
-              source: 'isoredux-data',
+              source: 'window.ISO_REDUX_DATA',
               statusText: statusValues.join(' | '),
               lineItemKey,
-              orderLineId: lineId,
+              orderLineId: readString(line.id),
+              orderLineItemId: readString(item.id),
               lineType,
-              variantName: readString(item.variantName) ?? readString(item.product?.variantName),
-              productId: readString(item.productId) ?? readString(item.product?.id) ?? readString(line.product?.id),
-              shippingMethodNote: readString(order.shippingMethodNote),
-              paymentMethodName: readString(order.paymentMethodName),
+              pageOrderIds,
             },
           },
         ];
@@ -398,60 +247,26 @@ export function extractYahooRecordsFromEmbeddedState(document: Document, url: UR
   });
 }
 
-function isYahooHistoryRoute(url: URL): boolean {
-  const pathname = url.pathname.toLowerCase();
-  return pathname.includes('/myaccount/orderlist') || pathname.includes('/member/order-list') || pathname.includes('/member/orderlist');
-}
-
-function hasYahooHistoryHeading(document: Document): boolean {
-  const combinedText = normalizeWhitespace(`${document.title} ${document.body.textContent ?? ''}`);
-  return ['訂單查詢', '購買清單', '歷史訂單', '我的訂單'].some((signal) => combinedText.includes(signal));
-}
-
-const heuristicAdapter = createHeuristicAdapter({
-  platform: 'yahoo',
-  hosts: ['buy.yahoo.com', 'yahoo.com.tw'],
-  success: {
-    urlHints: ['order', 'checkout', 'cart'],
-    textSignals: ['訂單完成', '訂購成功', '感謝您的購買', '訂單編號'],
-    containerSelectors: ['section', 'article', 'li', '[class*="order"]', '[class*="item"]'],
-    minContainerCount: 1,
-  },
-  history: {
-    urlHints: ['order', 'orderlist', 'purchase', 'member', 'myaccount'],
-    textSignals: ['訂單查詢', '購買清單', '歷史訂單', '訂單詳情'],
-    containerSelectors: ['section', 'article', 'li', '[class*="order"]', '[class*="list"]'],
-    minContainerCount: 2,
-  },
-  orderSelectors: ['section', 'article', 'li', '[class*="order"]', '[class*="item"]'],
-  productSelectors: ['[class*="product"] a', '[class*="item"] a', 'h1', 'h2', 'h3'],
-  productLinkSelectors: ['a[href*="tw.buy.yahoo.com"]', 'a[href*="/gdsale/"]', 'a[href*="/product/"]'],
-  imageSelectors: ['img'],
-});
-
 export const yahooAdapter: PlatformAdapter = {
-  ...heuristicAdapter,
-  isOrderHistoryPage(document, url) {
-    const embedded = parseYahooEmbeddedState(document);
-
-    if (embedded.orders.length > 0) {
-      return true;
+  platform: 'yahoo',
+  match(url) {
+    try {
+      return isYahooOrderListRoute(new URL(url));
+    } catch {
+      return false;
     }
-
-    if (embedded.hasOrderState && isYahooHistoryRoute(url) && hasYahooHistoryHeading(document)) {
-      return true;
-    }
-
-    return heuristicAdapter.isOrderHistoryPage(document, url);
+  },
+  isOrderSuccessPage() {
+    return false;
+  },
+  isOrderHistoryPage(_document, url) {
+    return isYahooOrderListRoute(url);
   },
   extract(document, pageKind, url) {
-    if (pageKind === 'history') {
-      const embeddedRecords = extractYahooRecordsFromEmbeddedState(document, url);
-      if (embeddedRecords.length > 0) {
-        return embeddedRecords;
-      }
+    if (pageKind !== 'history') {
+      return [];
     }
 
-    return heuristicAdapter.extract(document, pageKind, url);
+    return extractYahooRecordsFromIsoReduxData(readAttachedYahooState(document), url);
   },
 };

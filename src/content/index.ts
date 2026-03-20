@@ -1,6 +1,13 @@
 import type {
+  ContentFetchYahooIsoReduxDataResult,
   ContentInstallNetworkBridgeResult,
+  ContentRefreshPageCaptureMessage,
+  ContentRefreshPageCaptureResult,
   OrdersUpsertResult,
+} from '../shared/messaging/contracts';
+import {
+  createErrorResponse,
+  createSuccessResponse,
 } from '../shared/messaging/contracts';
 import type {
   ExtractedPurchaseRecord,
@@ -8,6 +15,7 @@ import type {
   PurchasePlatform,
 } from '../shared/models/purchase';
 import { expectSuccess } from '../shared/messaging/runtime';
+import { attachYahooIsoReduxData } from './adapters/yahoo';
 import type { NetworkCapturePayload } from './adapters/types';
 import { getAdapterForUrl } from './adapters';
 
@@ -18,6 +26,12 @@ const bridgeMessageSource = 'ec-order-aggregator';
 const bridgeMessageType = 'network-response';
 const syncSignatureSet = new Set<string>();
 const syncSignatureQueue: string[] = [];
+
+type ActivePageContext = {
+  adapter: NonNullable<ReturnType<typeof getAdapterForUrl>>;
+  url: URL;
+  pageKind: OrderPageKind;
+};
 
 function buildSignature(pageKind: OrderPageKind, url: string, records: ExtractedPurchaseRecord[]): string {
   return JSON.stringify({
@@ -101,6 +115,64 @@ function isBridgeNetworkPayload(value: unknown): value is {
   return candidate.source === bridgeMessageSource && candidate.type === bridgeMessageType && !!candidate.payload;
 }
 
+function isContentRefreshPageCaptureMessage(value: unknown): value is ContentRefreshPageCaptureMessage {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const candidate = value as Partial<ContentRefreshPageCaptureMessage>;
+  return candidate.type === 'content.refreshPageCapture' && typeof candidate.payload === 'object' && candidate.payload !== null;
+}
+
+function resolveCurrentPageContext(): ActivePageContext | null {
+  const adapter = getAdapterForUrl(window.location.href);
+  if (!adapter) {
+    return null;
+  }
+
+  const url = new URL(window.location.href);
+  const pageKind = adapter.isOrderSuccessPage(document, url)
+    ? 'success'
+    : adapter.isOrderHistoryPage(document, url)
+      ? 'history'
+      : null;
+
+  if (!pageKind) {
+    return null;
+  }
+
+  return {
+    adapter,
+    url,
+    pageKind,
+  };
+}
+
+async function fetchYahooIsoReduxData(): Promise<unknown | null> {
+  try {
+    const result = await expectSuccess<ContentFetchYahooIsoReduxDataResult>({
+      type: 'content.fetchYahooIsoReduxData',
+      payload: {},
+    });
+
+    return result.data;
+  } catch (error) {
+    console.warn('[EC Order Aggregator] Failed to fetch Yahoo window.ISO_REDUX_DATA.', error);
+    return null;
+  }
+}
+
+async function extractRecordsFromCurrentPage(pageContext: ActivePageContext): Promise<ExtractedPurchaseRecord[]> {
+  if (pageContext.adapter.platform !== 'yahoo' || pageContext.pageKind !== 'history') {
+    return pageContext.adapter.extract(document, pageContext.pageKind, pageContext.url);
+  }
+
+  const yahooState = await fetchYahooIsoReduxData();
+  attachYahooIsoReduxData(document, yahooState);
+
+  return pageContext.adapter.extract(document, pageContext.pageKind, pageContext.url);
+}
+
 async function ensureNetworkBridge(): Promise<void> {
   const adapter = getAdapterForUrl(window.location.href);
   if (!adapter?.networkMatchers?.length) {
@@ -125,15 +197,17 @@ async function syncRecords(args: {
   url: string;
   records: ExtractedPurchaseRecord[];
   reason: string;
-}): Promise<void> {
+  force?: boolean;
+}): Promise<OrdersUpsertResult | null> {
   const signature = `${args.platform}:${buildSignature(args.pageKind, args.url, args.records)}`;
+  const signatureWasNew = rememberSignature(signature);
 
-  if (!rememberSignature(signature)) {
-    return;
+  if (!args.force && !signatureWasNew) {
+    return null;
   }
 
   try {
-    await expectSuccess<OrdersUpsertResult>(
+    return await expectSuccess<OrdersUpsertResult>(
       buildUpsertMessage({
         platform: args.platform,
         pageKind: args.pageKind,
@@ -142,40 +216,120 @@ async function syncRecords(args: {
       }),
     );
   } catch (error) {
-    forgetSignature(signature);
+    if (signatureWasNew) {
+      forgetSignature(signature);
+    }
     console.warn(`[EC Order Aggregator] Failed to sync extracted records after ${args.reason}.`, error);
+    throw error;
   }
 }
 
 async function scanPage(reason: string): Promise<void> {
-  const adapter = getAdapterForUrl(window.location.href);
-  if (!adapter) {
+  let pageContext = resolveCurrentPageContext();
+  if (!pageContext) {
     return;
   }
 
-  const url = new URL(window.location.href);
-  const pageKind = adapter.isOrderSuccessPage(document, url)
-    ? 'success'
-    : adapter.isOrderHistoryPage(document, url)
-      ? 'history'
-      : null;
-
-  if (!pageKind) {
-    return;
-  }
-
-  const records = adapter.extract(document, pageKind, url);
+  const records = await extractRecordsFromCurrentPage(pageContext);
   if (records.length === 0) {
     return;
   }
 
   await syncRecords({
-    platform: adapter.platform,
-    pageKind,
-    url: window.location.href,
+    platform: pageContext.adapter.platform,
+    pageKind: pageContext.pageKind,
+    url: pageContext.url.toString(),
     records,
     reason,
   });
+}
+
+function showRefreshAlert(message: string, enabled: boolean): boolean {
+  if (!enabled) {
+    return false;
+  }
+
+  window.alert(message);
+  return true;
+}
+
+async function refreshCurrentPageCapture(showAlert: boolean): Promise<ContentRefreshPageCaptureResult> {
+  await ensureNetworkBridge();
+
+  const adapter = getAdapterForUrl(window.location.href);
+  if (!adapter) {
+    return {
+      url: window.location.href,
+      recordCount: 0,
+      inserted: 0,
+      updated: 0,
+      hadNewRecords: false,
+      alerted: false,
+      message: '目前頁面不是支援的電商平台頁面。',
+    };
+  }
+
+  const pageContext = resolveCurrentPageContext();
+  if (!pageContext) {
+    const message = '刷新完成，目前頁面不是訂單相關頁面，沒有新增紀錄。';
+
+    return {
+      platform: adapter.platform,
+      url: window.location.href,
+      recordCount: 0,
+      inserted: 0,
+      updated: 0,
+      hadNewRecords: false,
+      alerted: showRefreshAlert(message, showAlert),
+      message,
+    };
+  }
+
+  const records = await extractRecordsFromCurrentPage(pageContext);
+  if (records.length === 0) {
+    const message = '刷新完成，目前頁面沒有可擷取的訂單紀錄。';
+
+    return {
+      platform: adapter.platform,
+      pageKind: pageContext.pageKind,
+      url: window.location.href,
+      recordCount: 0,
+      inserted: 0,
+      updated: 0,
+      hadNewRecords: false,
+      alerted: showRefreshAlert(message, showAlert),
+      message,
+    };
+  }
+
+  const upsertResult = await syncRecords({
+    platform: adapter.platform,
+    pageKind: pageContext.pageKind,
+    url: pageContext.url.toString(),
+    records,
+    reason: 'manual-refresh',
+    force: true,
+  });
+  const inserted = upsertResult?.inserted ?? 0;
+  const updated = upsertResult?.updated ?? 0;
+  const hadNewRecords = inserted > 0;
+  const message = hadNewRecords
+    ? `刷新成功，新增 ${inserted} 筆紀錄。`
+    : updated > 0
+      ? `刷新成功，沒有新增紀錄，已重新比對 ${updated} 筆既有紀錄。`
+      : '刷新成功，沒有新增紀錄。';
+
+  return {
+    platform: adapter.platform,
+    pageKind: pageContext.pageKind,
+    url: window.location.href,
+    recordCount: records.length,
+    inserted,
+    updated,
+    hadNewRecords,
+    alerted: showRefreshAlert(message, showAlert),
+    message,
+  };
 }
 
 async function handleNetworkCapture(payload: NetworkCapturePayload): Promise<void> {
@@ -251,6 +405,27 @@ function patchHistory(): void {
 }
 
 function startObservers(): void {
+  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+    if (!isContentRefreshPageCaptureMessage(message)) {
+      return false;
+    }
+
+    void refreshCurrentPageCapture(message.payload.showAlert !== false)
+      .then((result) => {
+        sendResponse(createSuccessResponse(result));
+      })
+      .catch((error) => {
+        sendResponse(
+          createErrorResponse(
+            'MANUAL_REFRESH_FAILED',
+            error instanceof Error ? error.message : '手動刷新抓取失敗。',
+          ),
+        );
+      });
+
+    return true;
+  });
+
   window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window || !isBridgeNetworkPayload(event.data)) {
       return;

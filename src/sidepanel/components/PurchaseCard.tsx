@@ -15,9 +15,11 @@ const platformLabels: Record<PurchaseRecord['platform'], string> = {
 
 type PurchaseCardProps = {
   record: PurchaseRecord;
+  selected: boolean;
+  onToggleSelected: (id: string) => void;
 };
 
-export function PurchaseCard({ record }: PurchaseCardProps) {
+export function PurchaseCard({ record, selected, onToggleSelected }: PurchaseCardProps) {
   const productName = record.productName || '未命名商品';
   const price = currencyFormatter.format(record.price);
   const totalAmount = currencyFormatter.format(record.totalAmount);
@@ -30,10 +32,22 @@ export function PurchaseCard({ record }: PurchaseCardProps) {
   return (
     <article className={`purchase-card platform-${record.platform}`}>
       <div className="purchase-card-top">
-        <span className="platform-chip">{platformLabels[record.platform]}</span>
-        <span className={`status-chip status-${record.status}`}>
-          {record.status === 'returned' ? '已退貨' : '已完成'}
-        </span>
+        <label className="selection-toggle">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onToggleSelected(record.id)}
+          />
+          <span>選取</span>
+        </label>
+
+        <div className="purchase-card-chips">
+          <span className="platform-chip">{platformLabels[record.platform]}</span>
+          <span className={`status-chip status-${record.status}`}>
+            {record.status === 'returned' ? '已退貨' : '已完成'}
+          </span>
+          {record.isHidden ? <span className="status-chip status-hidden">已隱藏</span> : null}
+        </div>
       </div>
 
       <div className="purchase-card-body">
@@ -73,4 +87,3 @@ export function PurchaseCard({ record }: PurchaseCardProps) {
     </article>
   );
 }
-

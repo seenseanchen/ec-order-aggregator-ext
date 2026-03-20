@@ -1,7 +1,14 @@
 import { useDeferredValue, useEffect, useState } from 'react';
 
-import type { OrdersChangedMessage, OrdersListResult } from '../shared/messaging/contracts';
+import type {
+  OrdersChangedMessage,
+  OrdersListResult,
+  OrdersMutationResult,
+  OrdersRefreshActiveTabResult,
+} from '../shared/messaging/contracts';
+import type { PurchasePlatform } from '../shared/models/purchase';
 import { expectSuccess } from '../shared/messaging/runtime';
+import { BulkActionBar } from './components/BulkActionBar';
 import { FilterBar } from './components/FilterBar';
 import { PurchaseList } from './components/PurchaseList';
 import { SearchBar } from './components/SearchBar';
@@ -14,6 +21,10 @@ export function App() {
     theme,
     search,
     statusFilter,
+    platformFilter,
+    dateFrom,
+    dateTo,
+    visibilityFilter,
     sortBy,
     records,
     total,
@@ -23,6 +34,10 @@ export function App() {
     setTheme,
     setSearch,
     setStatusFilter,
+    togglePlatformFilter,
+    setDateFrom,
+    setDateTo,
+    setVisibilityFilter,
     setSortBy,
     setRecords,
     setLoading,
@@ -32,6 +47,9 @@ export function App() {
   const deferredSearch = useDeferredValue(search);
   const [themeHydrated, setThemeHydrated] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [manualRefreshLoading, setManualRefreshLoading] = useState(false);
+  const [bulkActionLoading, setBulkActionLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   useEffect(() => {
     chrome.storage.local.get(themeStorageKey, (result) => {
@@ -70,6 +88,10 @@ export function App() {
             query: {
               search: deferredSearch,
               status: statusFilter,
+              platforms: platformFilter,
+              dateFrom: dateFrom || undefined,
+              dateTo: dateTo || undefined,
+              visibility: visibilityFilter,
               sortBy,
             },
           },
@@ -108,7 +130,16 @@ export function App() {
     setRecords,
     sortBy,
     statusFilter,
+    platformFilter,
+    dateFrom,
+    dateTo,
+    visibilityFilter,
   ]);
+
+  useEffect(() => {
+    const visibleIds = new Set(records.map((record) => record.id));
+    setSelectedIds((current) => current.filter((id) => visibleIds.has(id)));
+  }, [records]);
 
   useEffect(() => {
     const listener = (message: unknown) => {
@@ -135,6 +166,159 @@ export function App() {
       })}`
     : '尚未同步';
 
+  async function handleManualRefresh() {
+    setManualRefreshLoading(true);
+    setError(undefined);
+
+    try {
+      await expectSuccess<OrdersRefreshActiveTabResult>({
+        type: 'orders.refreshActiveTab',
+        payload: {
+          showAlert: true,
+        },
+      });
+
+      markUpdated();
+    } catch (runtimeError) {
+      setError(runtimeError instanceof Error ? runtimeError.message : '無法重新抓取目前頁面。');
+    } finally {
+      setManualRefreshLoading(false);
+    }
+  }
+
+  async function runMutation(
+    action: () => Promise<OrdersMutationResult>,
+    options?: {
+      clearAllSelection?: boolean;
+    },
+  ) {
+    setBulkActionLoading(true);
+    setError(undefined);
+
+    try {
+      await action();
+      if (options?.clearAllSelection !== false) {
+        setSelectedIds([]);
+      }
+      setRefreshToken((current) => current + 1);
+      markUpdated();
+    } catch (runtimeError) {
+      setError(runtimeError instanceof Error ? runtimeError.message : '操作失敗。');
+    } finally {
+      setBulkActionLoading(false);
+    }
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((existingId) => existingId !== id) : [...current, id],
+    );
+  }
+
+  function selectAllVisible() {
+    setSelectedIds(records.map((record) => record.id));
+  }
+
+  function clearSelection() {
+    setSelectedIds([]);
+  }
+
+  function confirmDelete(message: string): boolean {
+    return window.confirm(message);
+  }
+
+  async function deleteByIds(ids: string[]) {
+    await runMutation(() =>
+      expectSuccess<OrdersMutationResult>({
+        type: 'orders.delete',
+        payload: {
+          selector: {
+            ids,
+          },
+        },
+      }),
+    );
+  }
+
+  async function setHiddenByIds(ids: string[], hidden: boolean) {
+    await runMutation(() =>
+      expectSuccess<OrdersMutationResult>({
+        type: 'orders.setHidden',
+        payload: {
+          selector: {
+            ids,
+          },
+          hidden,
+        },
+      }),
+    );
+  }
+
+  async function handleDeleteSelected() {
+    if (selectedIds.length === 0 || !confirmDelete(`確定要刪除已勾選的 ${selectedIds.length} 筆資料嗎？`)) {
+      return;
+    }
+
+    await deleteByIds(selectedIds);
+  }
+
+  async function handleDeleteVisible() {
+    if (records.length === 0 || !confirmDelete(`確定要刪除目前篩選結果的 ${records.length} 筆資料嗎？`)) {
+      return;
+    }
+
+    await deleteByIds(records.map((record) => record.id));
+  }
+
+  async function handleDeleteAll() {
+    if (!confirmDelete('確定要刪除全部資料嗎？這包含一般清單與隱藏清單，且無法復原。')) {
+      return;
+    }
+
+    await runMutation(() =>
+      expectSuccess<OrdersMutationResult>({
+        type: 'orders.delete',
+        payload: {
+          selector: {
+            all: true,
+          },
+        },
+      }),
+    );
+  }
+
+  async function handleHideSelected() {
+    if (selectedIds.length === 0) {
+      return;
+    }
+
+    await setHiddenByIds(selectedIds, true);
+  }
+
+  async function handleHideVisible() {
+    if (records.length === 0) {
+      return;
+    }
+
+    await setHiddenByIds(records.map((record) => record.id), true);
+  }
+
+  async function handleUnhideSelected() {
+    if (selectedIds.length === 0) {
+      return;
+    }
+
+    await setHiddenByIds(selectedIds, false);
+  }
+
+  async function handleUnhideVisible() {
+    if (records.length === 0) {
+      return;
+    }
+
+    await setHiddenByIds(records.map((record) => record.id), false);
+  }
+
   return (
     <main className="shell">
       <header className="hero">
@@ -152,17 +336,48 @@ export function App() {
       <FilterBar
         sortBy={sortBy}
         statusFilter={statusFilter}
+        platformFilter={platformFilter}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        visibilityFilter={visibilityFilter}
         theme={theme}
+        manualRefreshLoading={manualRefreshLoading}
         onSortChange={setSortBy}
         onStatusChange={setStatusFilter}
+        onTogglePlatform={(platform: PurchasePlatform) => togglePlatformFilter(platform)}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
+        onVisibilityChange={setVisibilityFilter}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         onRefresh={() => setRefreshToken((current) => current + 1)}
+        onManualRefresh={handleManualRefresh}
+      />
+
+      <BulkActionBar
+        selectedCount={selectedIds.length}
+        visibleCount={records.length}
+        hiddenListMode={visibilityFilter === 'hidden'}
+        loading={bulkActionLoading}
+        onSelectAllVisible={selectAllVisible}
+        onClearSelection={clearSelection}
+        onDeleteSelected={handleDeleteSelected}
+        onDeleteVisible={handleDeleteVisible}
+        onDeleteAll={handleDeleteAll}
+        onHideSelected={handleHideSelected}
+        onHideVisible={handleHideVisible}
+        onUnhideSelected={handleUnhideSelected}
+        onUnhideVisible={handleUnhideVisible}
       />
 
       {error ? <section className="error-banner">{error}</section> : null}
 
-      <PurchaseList records={records} loading={loading} />
+      <PurchaseList
+        records={records}
+        loading={loading}
+        visibilityFilter={visibilityFilter}
+        selectedIds={selectedIds}
+        onToggleSelected={toggleSelected}
+      />
     </main>
   );
 }
-
