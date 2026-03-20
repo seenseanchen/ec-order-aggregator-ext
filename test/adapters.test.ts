@@ -181,6 +181,131 @@ describe('platform adapters', () => {
     expect(records[0]?.productUrl).toBe('https://tw.buy.yahoo.com/gdsale/demo-1');
   });
 
+  it('extracts Yahoo history page records from embedded isoredux order data', () => {
+    const url = new URL(
+      'https://tw.buy.yahoo.com/myaccount/orderlist?orderfilter_keyword=&orderfilter_orderid=&orderfilter_page=1&orderfilter_zh=0',
+    );
+    const embeddedState = {
+      order: {
+        orderList: {
+          orders: [
+            {
+              orderGroupId: 'YA20260318021',
+              createdTs: '2026-03-18 09:15:00+08:00',
+              status: 'SHIPPED',
+              paymentMethodName: '信用卡一次付清',
+              shippingMethodNote: '宅配',
+              store: {
+                title: 'Yahoo購物中心',
+              },
+              orderLines: [
+                {
+                  id: 'line-1',
+                  type: 'PRODUCT',
+                  status: 'SHIPPED',
+                  orderLineItems: [
+                    {
+                      title: 'SHISEIDO 資生堂 超聚光活膚粉底精華 5ML x 2',
+                      variantName: 'OC10',
+                      quantity: 1,
+                      unitPrice: 299,
+                      totalPrice: 299,
+                      product: {
+                        id: '100000001',
+                        url: '/gdsale/shiseido-demo',
+                        images: [
+                          {
+                            url: 'https://img.example.com/shiseido.jpg',
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+                {
+                  id: 'line-2',
+                  type: 'PRODUCT',
+                  status: 'REFUNDED',
+                  statusText: '已退款',
+                  orderLineItems: [
+                    {
+                      title: 'Brita 濾芯 3 入',
+                      quantity: 2,
+                      unitPrice: 450,
+                      totalPrice: 900,
+                      product: {
+                        id: '100000002',
+                      },
+                    },
+                  ],
+                },
+                {
+                  id: 'line-3',
+                  type: 'GIFT',
+                  status: 'SHIPPED',
+                  orderLineItems: [
+                    {
+                      title: '滿額贈品',
+                      quantity: 1,
+                      unitPrice: 0,
+                      totalPrice: 0,
+                    },
+                  ],
+                },
+                {
+                  id: 'line-4',
+                  type: 'PRODUCT',
+                  status: 'CANCELED',
+                  orderLineItems: [
+                    {
+                      title: '已取消商品',
+                      quantity: 0,
+                      unitPrice: 500,
+                      totalPrice: 0,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const document = createDocument(`
+      <html>
+        <head>
+          <title>訂單查詢 | Yahoo購物中心</title>
+        </head>
+        <body>
+          <main>
+            <h1>訂單查詢</h1>
+          </main>
+          <script id="isoredux-data" type="mime/invalid">${JSON.stringify(embeddedState)}</script>
+        </body>
+      </html>
+    `);
+
+    expect(yahooAdapter.match(url.toString())).toBe(true);
+    expect(yahooAdapter.isOrderHistoryPage(document, url)).toBe(true);
+
+    const records = yahooAdapter.extract(document, 'history', url);
+
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      platform: 'yahoo',
+      orderId: 'YA20260318021',
+      productName: 'SHISEIDO 資生堂 超聚光活膚粉底精華 5ML x 2',
+      price: 299,
+      quantity: 1,
+      totalAmount: 299,
+      purchaseDate: '2026-03-18 09:15:00',
+      shopName: 'Yahoo購物中心',
+      status: 'completed',
+    });
+    expect(records[0]?.productUrl).toBe('https://tw.buy.yahoo.com/gdsale/shiseido-demo');
+    expect(records[1]?.status).toBe('returned');
+  });
+
   it('does not misclassify a generic marketing page as order history', () => {
     const url = new URL('https://shopee.tw/some-campaign');
     const document = createDocument(`
@@ -194,4 +319,3 @@ describe('platform adapters', () => {
     expect(shopeeAdapter.isOrderSuccessPage(document, url)).toBe(false);
   });
 });
-
