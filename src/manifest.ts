@@ -12,10 +12,21 @@ export default defineManifest({
   name: 'EC Order Aggregator',
   description: '整合台灣電商訂單紀錄，於 Side Panel 統一檢視。',
   version: '0.1.6',
+  icons: {
+    16: 'icons/icon-16.png',
+    32: 'icons/icon-32.png',
+    48: 'icons/icon-48.png',
+    128: 'icons/icon-128.png',
+  },
   permissions: ['storage', 'activeTab', 'sidePanel', 'scripting'],
   host_permissions: supportedMatches,
   action: {
     default_title: 'EC Order Aggregator',
+    default_icon: {
+      16: 'icons/icon-16.png',
+      32: 'icons/icon-32.png',
+      48: 'icons/icon-48.png',
+    },
   },
   background: {
     service_worker: 'src/background/index.ts',

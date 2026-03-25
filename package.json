@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "package:store": "npm run build && node scripts/package-store.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

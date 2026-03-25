@@ -15,13 +15,18 @@
 
 - [產品說明版](./product-overview.md)
 - [技術架構版](./technical-architecture.md)
+- [Chrome Web Store 上架指南](./chrome-web-store-submission.md)
+- [隱私權政策草稿](./privacy-policy.md)
 
 文件說明：
 
 - `product-overview.md`：面向產品、PM、設計、合作夥伴與新加入成員，說明專案背景、價值、目前能力與 AI 協作脈絡。
 - `technical-architecture.md`：面向開發者與維護者，說明目前代碼中的實際分層、adapter 設計、配置化 parser、資料模型與可擴充方式。
+- `chrome-web-store-submission.md`：面向準備上架的開發者，整理送審前檢查、打包方式、素材需求與 Privacy tab 建議填法。
+- `privacy-policy.md`：可部署到公開網址的隱私權政策草稿，內容對應目前 extension 的本機資料處理方式。
 
 本地驗證結果：
 
 - `npm test`：15 tests passed
 - `npm run typecheck`：passed
+- `npm run package:store`：可產出 Chrome Web Store 上傳用 zip
