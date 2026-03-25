@@ -48,7 +48,7 @@ describe('purchase service', () => {
         purchaseDate: '2026-03-11',
         status: 'completed',
         raw: {
-          sourceSnippet: 'old-dom',
+          statusText: '',
         },
       },
       {
@@ -62,7 +62,7 @@ describe('purchase service', () => {
         purchaseDate: '2026-03-10',
         status: 'completed',
         raw: {
-          sourceSnippet: 'old-dom',
+          statusText: '',
         },
       },
       {

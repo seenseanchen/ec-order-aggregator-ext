@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { momoAdapter } from '../src/content/adapters/momo';
-import { pchomeAdapter } from '../src/content/adapters/pchome';
-import { shopeeAdapter } from '../src/content/adapters/shopee';
+import { isPchomeLikelyOrderRoute, pchomeAdapter } from '../src/content/adapters/pchome';
+import { isShopeePurchaseHistoryRoute, shopeeAdapter } from '../src/content/adapters/shopee';
 import { attachYahooIsoReduxData, yahooAdapter } from '../src/content/adapters/yahoo';
 
 function createDocument(html: string): Document {
@@ -276,7 +276,6 @@ describe('platform adapters', () => {
       status: 'returned',
     });
     expect(records.map((record) => record.orderId)).not.toContain('248370250');
-    expect(records[0]?.raw?.pageOrderIds).toEqual(['248382981', '248370250', '247993117']);
   });
 
   it('does not treat other Yahoo routes as order history', () => {
@@ -299,5 +298,14 @@ describe('platform adapters', () => {
 
     expect(shopeeAdapter.isOrderHistoryPage(document, url)).toBe(false);
     expect(shopeeAdapter.isOrderSuccessPage(document, url)).toBe(false);
+  });
+
+  it('limits network bridge installation to order-like routes', () => {
+    expect(isPchomeLikelyOrderRoute(new URL('https://ecvip.pchome.com.tw/web/order/all'))).toBe(true);
+    expect(isPchomeLikelyOrderRoute(new URL('https://24h.pchome.com.tw/store/food'))).toBe(false);
+    expect(isShopeePurchaseHistoryRoute(new URL('https://shopee.tw/user/purchase/'))).toBe(true);
+    expect(isShopeePurchaseHistoryRoute(new URL('https://shopee.tw/mall/'))).toBe(false);
+    expect(pchomeAdapter.shouldInstallNetworkBridge?.(new URL('https://ecvip.pchome.com.tw/web/order/all'))).toBe(true);
+    expect(shopeeAdapter.shouldInstallNetworkBridge?.(new URL('https://shopee.tw/user/purchase/'))).toBe(true);
   });
 });

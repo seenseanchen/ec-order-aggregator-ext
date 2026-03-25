@@ -23,8 +23,15 @@ export function PurchaseCard({ record, selected, onToggleSelected }: PurchaseCar
   const productName = record.productName || '未命名商品';
   const price = currencyFormatter.format(record.price);
   const totalAmount = currencyFormatter.format(record.totalAmount);
-  const imageFallback = record.imageUrl ? (
-    <img className="purchase-image" src={record.imageUrl} alt={productName} />
+  const visual = record.imageUrl ? (
+    <img
+      className="purchase-image"
+      src={record.imageUrl}
+      alt={productName}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+    />
   ) : (
     <div className="purchase-image purchase-image-fallback">{platformLabels[record.platform]}</div>
   );
@@ -51,7 +58,7 @@ export function PurchaseCard({ record, selected, onToggleSelected }: PurchaseCar
       </div>
 
       <div className="purchase-card-body">
-        {imageFallback}
+        {visual}
 
         <div className="purchase-copy">
           {record.productUrl ? (

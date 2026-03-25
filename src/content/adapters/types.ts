@@ -20,6 +20,7 @@ export interface PlatformAdapter {
   match(url: string): boolean;
   isOrderSuccessPage(document: Document, url: URL): boolean;
   isOrderHistoryPage(document: Document, url: URL): boolean;
+  shouldInstallNetworkBridge?(url: URL): boolean;
   extract(document: Document, pageKind: OrderPageKind, url: URL): ExtractedPurchaseRecord[];
   networkMatchers?: string[];
   handleNetworkResponse?(

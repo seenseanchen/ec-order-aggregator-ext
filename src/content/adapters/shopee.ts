@@ -199,7 +199,7 @@ function isShopeeOrderListResponse(value: unknown): value is ShopeeOrderListResp
   return Array.isArray(candidate.new_data?.order_or_checkout_data);
 }
 
-function isShopeePurchaseHistoryRoute(url: URL): boolean {
+export function isShopeePurchaseHistoryRoute(url: URL): boolean {
   return url.pathname.toLowerCase().includes('/user/purchase');
 }
 
@@ -271,7 +271,6 @@ export function extractShopeeRecordsFromNetwork(payload: NetworkCapturePayload):
               status: mapShopeeStatus(statusTexts),
               raw: {
                 source: 'network',
-                sourceUrl: payload.url,
                 statusText: statusTexts.join(' | '),
                 lineItemKey: lineItemKeyParts.join(':'),
                 shopId,
@@ -322,6 +321,9 @@ const heuristicAdapter = createHeuristicAdapter({
 
 export const shopeeAdapter: PlatformAdapter = {
   ...heuristicAdapter,
+  shouldInstallNetworkBridge(url) {
+    return isShopeePurchaseHistoryRoute(url);
+  },
   networkMatchers: [shopeeOrderListApiMatcher],
   async handleNetworkResponse(payload, context): Promise<NetworkCaptureResult> {
     if (!isShopeePurchaseHistoryRoute(context.url)) {

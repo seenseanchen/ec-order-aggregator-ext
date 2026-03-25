@@ -22,6 +22,8 @@ import { getAdapterForUrl } from './adapters';
 let started = false;
 let lastUrl = window.location.href;
 let scanTimer: number | undefined;
+let networkBridgeInstalled = false;
+let activeBridgeMatchers: string[] = [];
 const bridgeMessageSource = 'ec-order-aggregator';
 const bridgeMessageType = 'network-response';
 const syncSignatureSet = new Set<string>();
@@ -112,7 +114,14 @@ function isBridgeNetworkPayload(value: unknown): value is {
     payload?: NetworkCapturePayload;
   };
 
-  return candidate.source === bridgeMessageSource && candidate.type === bridgeMessageType && !!candidate.payload;
+  return (
+    candidate.source === bridgeMessageSource &&
+    candidate.type === bridgeMessageType &&
+    !!candidate.payload &&
+    typeof candidate.payload.url === 'string' &&
+    typeof candidate.payload.method === 'string' &&
+    Object.prototype.hasOwnProperty.call(candidate.payload, 'response')
+  );
 }
 
 function isContentRefreshPageCaptureMessage(value: unknown): value is ContentRefreshPageCaptureMessage {
@@ -176,6 +185,22 @@ async function extractRecordsFromCurrentPage(pageContext: ActivePageContext): Pr
 async function ensureNetworkBridge(): Promise<void> {
   const adapter = getAdapterForUrl(window.location.href);
   if (!adapter?.networkMatchers?.length) {
+    activeBridgeMatchers = [];
+    return;
+  }
+
+  const currentUrl = new URL(window.location.href);
+  const shouldInstall =
+    adapter.shouldInstallNetworkBridge?.(currentUrl) ??
+    resolveCurrentPageContext()?.adapter.platform === adapter.platform;
+  const matchers = shouldInstall ? adapter.networkMatchers : [];
+
+  if (activeBridgeMatchers.length === matchers.length && activeBridgeMatchers.every((matcher, index) => matcher === matchers[index])) {
+    return;
+  }
+
+  if (!networkBridgeInstalled && matchers.length === 0) {
+    activeBridgeMatchers = [];
     return;
   }
 
@@ -183,9 +208,11 @@ async function ensureNetworkBridge(): Promise<void> {
     await expectSuccess<ContentInstallNetworkBridgeResult>({
       type: 'content.installNetworkBridge',
       payload: {
-        matchers: adapter.networkMatchers,
+        matchers,
       },
     });
+    networkBridgeInstalled = true;
+    activeBridgeMatchers = [...matchers];
   } catch (error) {
     console.warn('[EC Order Aggregator] Failed to install the network bridge.', error);
   }
@@ -225,6 +252,8 @@ async function syncRecords(args: {
 }
 
 async function scanPage(reason: string): Promise<void> {
+  await ensureNetworkBridge();
+
   let pageContext = resolveCurrentPageContext();
   if (!pageContext) {
     return;
@@ -428,6 +457,13 @@ function startObservers(): void {
 
   window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window || !isBridgeNetworkPayload(event.data)) {
+      return;
+    }
+
+    if (
+      activeBridgeMatchers.length === 0 ||
+      !activeBridgeMatchers.some((matcher) => event.data.payload.url.includes(matcher))
+    ) {
       return;
     }
 

@@ -356,10 +356,6 @@ function countPageSignals(document: Document, url: URL, config: PageSignalConfig
   return score;
 }
 
-function buildRawSnippet(lines: string[]): string {
-  return lines.join(' | ').slice(0, 240);
-}
-
 function buildRecordFromContainer(
   container: ParentNode,
   fallbackRoot: ParentNode,
@@ -423,7 +419,6 @@ function buildRecordFromContainer(
     status: inferStatus(`${blockText} ${statusText}`),
     raw: {
       statusText,
-      sourceSnippet: buildRawSnippet(blockLines),
       lineItemKey: orderId ? `${normalizeWhitespace(productName).toLowerCase()}-${index + 1}` : undefined,
     },
   };

@@ -9,6 +9,7 @@ function pageNetworkBridgeMain(matchers: string[]): void {
   const bridgeType = 'network-response';
   const target = window as Window & {
     __ecOrderNetworkBridgeState?: {
+      enabled: boolean;
       matchers: string[];
       fetchPatched?: boolean;
       xhrPatched?: boolean;
@@ -16,15 +17,18 @@ function pageNetworkBridgeMain(matchers: string[]): void {
   };
 
   const state = target.__ecOrderNetworkBridgeState ?? {
+    enabled: false,
     matchers: [],
     fetchPatched: false,
     xhrPatched: false,
   };
 
-  state.matchers = Array.from(new Set([...state.matchers, ...matchers]));
+  state.enabled = matchers.length > 0;
+  state.matchers = Array.from(new Set(matchers));
   target.__ecOrderNetworkBridgeState = state;
 
-  const shouldCapture = (url: string): boolean => state.matchers.some((matcher) => url.includes(matcher));
+  const shouldCapture = (url: string): boolean =>
+    state.enabled && state.matchers.some((matcher) => url.includes(matcher));
   const emit = (payload: PageNetworkCapturePayload): void => {
     window.postMessage(
       {
@@ -141,12 +145,6 @@ export async function installNetworkBridgeInTab(
 ): Promise<{
   installed: boolean;
 }> {
-  if (matchers.length === 0) {
-    return {
-      installed: false,
-    };
-  }
-
   await chrome.scripting.executeScript({
     target: {
       tabId,
@@ -157,6 +155,6 @@ export async function installNetworkBridgeInTab(
   });
 
   return {
-    installed: true,
+    installed: matchers.length > 0,
   };
 }

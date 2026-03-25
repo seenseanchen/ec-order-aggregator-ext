@@ -18,7 +18,7 @@ export default defineManifest({
     48: 'icons/icon-48.png',
     128: 'icons/icon-128.png',
   },
-  permissions: ['storage', 'activeTab', 'sidePanel', 'scripting'],
+  permissions: ['storage', 'sidePanel', 'scripting'],
   host_permissions: supportedMatches,
   action: {
     default_title: 'EC Order Aggregator',

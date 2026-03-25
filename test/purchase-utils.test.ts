@@ -56,6 +56,44 @@ describe('purchase utilities', () => {
     });
   });
 
+  it('drops unsafe or cross-platform urls before persisting a record', async () => {
+    await expect(
+      buildPurchaseRecord({
+        platform: 'shopee',
+        productName: '安全測試商品',
+        productUrl: 'javascript:alert(1)',
+        imageUrl: 'https://evil.example/track.png',
+        price: 99,
+        quantity: 1,
+        totalAmount: 99,
+        purchaseDate: '2026-03-11',
+        status: 'completed',
+      }),
+    ).resolves.toMatchObject({
+      platform: 'shopee',
+      productUrl: undefined,
+      imageUrl: undefined,
+    });
+  });
+
+  it('keeps supported platform cdn image urls', async () => {
+    await expect(
+      buildPurchaseRecord({
+        platform: 'pchome',
+        productName: 'PChome 圖片測試',
+        imageUrl: 'https://cs.ecimg.tw/items/DGCF39A900AY4VY/000007_1615531944.jpg',
+        price: 100,
+        quantity: 1,
+        totalAmount: 100,
+        purchaseDate: '2026-03-11',
+        status: 'completed',
+      }),
+    ).resolves.toMatchObject({
+      platform: 'pchome',
+      imageUrl: 'https://cs.ecimg.tw/items/DGCF39A900AY4VY/000007_1615531944.jpg',
+    });
+  });
+
   it('hides hidden records from the default visible list', () => {
     const record: PurchaseRecord = {
       id: 'yahoo:1',

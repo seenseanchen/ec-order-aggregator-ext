@@ -8,6 +8,7 @@ import type {
 } from '../models/purchase';
 import { sha1Hex } from './hash';
 import { normalizeWhitespace } from './string';
+import { sanitizePlatformUrl } from './url';
 
 const returnedSignals = ['已退貨', '退貨完成', '已退款', '退款完成'];
 
@@ -113,9 +114,13 @@ export async function buildPurchaseRecord(record: ExtractedPurchaseRecord): Prom
   const price = clampNumber(record.price, 0);
   const totalAmount = clampNumber(record.totalAmount, price * quantity);
   const purchaseDate = normalizePurchaseDate(record.purchaseDate);
+  const productUrl = sanitizePlatformUrl(record.platform, record.productUrl);
+  const imageUrl = sanitizePlatformUrl(record.platform, record.imageUrl);
   const nextRecord: ExtractedPurchaseRecord = {
     ...record,
     productName,
+    productUrl,
+    imageUrl,
     quantity,
     price,
     totalAmount,

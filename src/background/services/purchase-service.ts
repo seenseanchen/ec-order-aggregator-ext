@@ -28,31 +28,41 @@ function mergeRaw(
   };
 }
 
-function collectYahooSnapshotPageOrderIds(records: Array<Pick<PurchaseRecord, 'platform' | 'raw'>>): Set<string> {
+function sanitizeRawForStorage(raw: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+
+  const nextRaw = { ...raw };
+  delete nextRaw.pageOrderIds;
+
+  return Object.keys(nextRaw).length > 0 ? nextRaw : undefined;
+}
+
+function collectYahooSnapshotPageOrderIds(
+  records: Array<Pick<PurchaseRecord, 'platform' | 'orderId' | 'raw'>>,
+): Set<string> {
   const orderIds = new Set<string>();
 
   for (const record of records) {
-    const source = record.raw?.source;
-
-    if (
-      record.platform !== 'yahoo' ||
-      (source !== 'window.ISO_REDUX_DATA' && source !== 'isoredux-data')
-    ) {
+    if (record.platform !== 'yahoo') {
       continue;
     }
 
     const pageOrderIds = record.raw?.pageOrderIds;
-    if (!Array.isArray(pageOrderIds)) {
+    if (Array.isArray(pageOrderIds)) {
+      for (const candidate of pageOrderIds) {
+        if (typeof candidate === 'string' && candidate.trim()) {
+          orderIds.add(candidate.trim());
+        }
+      }
+    }
+
+    if (typeof record.orderId !== 'string' || !record.orderId.trim()) {
       continue;
     }
 
-    for (const candidate of pageOrderIds) {
-      if (typeof candidate !== 'string' || !candidate.trim()) {
-        continue;
-      }
-
-      orderIds.add(candidate.trim());
-    }
+    orderIds.add(record.orderId.trim());
   }
 
   return orderIds;
@@ -131,8 +141,7 @@ export async function upsertPurchasesFromContent(
       ...existing,
       ...prepared,
       raw: mergeRaw(existing?.raw, {
-        ...prepared.raw,
-        sourceUrl: payload.url,
+        ...sanitizeRawForStorage(prepared.raw),
         pageKind: payload.pageKind,
         lastSeenAt: new Date().toISOString(),
       }),

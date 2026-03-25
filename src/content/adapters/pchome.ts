@@ -71,6 +71,14 @@ function getPchomeImageUrl(item: PchomeOrderDetailItem): string | undefined {
   return item.ImgUrl || undefined;
 }
 
+export function isPchomeLikelyOrderRoute(url: URL): boolean {
+  const pathname = url.pathname.toLowerCase();
+  const search = url.search.toLowerCase();
+  const combined = `${pathname}${search}`;
+
+  return /(^|\/)(order|myaccount|account)(\/|$)/i.test(pathname) || combined.includes('order');
+}
+
 function isPchomeOrderDetailResponse(value: unknown): value is PchomeOrderDetailResponse {
   return typeof value === 'object' && value !== null;
 }
@@ -100,7 +108,6 @@ export function extractPchomeRecordsFromNetwork(payload: NetworkCapturePayload):
         status: mapPchomeRefundStatus(item.RefundStatus),
         raw: {
           source: 'network',
-          sourceUrl: payload.url,
           refundStatus: item.RefundStatus,
           prodId: item.ProdId,
           itemId: item.Id,
@@ -135,6 +142,9 @@ const heuristicAdapter = createHeuristicAdapter({
 
 export const pchomeAdapter: PlatformAdapter = {
   ...heuristicAdapter,
+  shouldInstallNetworkBridge(url) {
+    return isPchomeLikelyOrderRoute(url);
+  },
   networkMatchers: [pchomeDetailApiMatcher],
   async handleNetworkResponse(payload): Promise<NetworkCaptureResult> {
     const records = extractPchomeRecordsFromNetwork(payload);
